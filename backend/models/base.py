@@ -1,0 +1,53 @@
+"""Base models."""
+
+from sqlalchemy import Column, Integer, String, DateTime, func
+from database import Base
+
+
+class UserBase(Base):
+    __abstract__ = True
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class UserToken(Base):
+    """Store OAuth tokens for users."""
+    __tablename__ = "user_tokens"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    spotify_id = Column(String, unique=True, nullable=False, index=True)
+    access_token = Column(String, nullable=False)
+    refresh_token = Column(String, nullable=True)
+    token_expiry = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class Artist(Base):
+    """Artist from user's Spotify library."""
+    __tablename__ = "artistas"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    spotify_id = Column(String, unique=True, nullable=False)
+    nombre = Column(String, nullable=False)
+    generos = Column(String, nullable=True)  # JSON array
+    agregado_en = Column(DateTime, server_default=func.now())
+
+
+class Disco(Base):
+    """Album/disc."""
+    __tablename__ = "discos"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    artista_id = Column(Integer, nullable=True)
+    spotify_album_id = Column(String, unique=True, nullable=True)
+    titulo = Column(String, nullable=False)
+    anio = Column(Integer, nullable=True)
+    genero = Column(String, nullable=True)
+    sello = Column(String, nullable=True)
+    cover_url = Column(String, nullable=True)
+    is_classic = Column(Integer, default=0)  # 0=not, 1=yes
+    canciones_json = Column(String, nullable=True)  # JSON array
+    contexto_historico = Column(String, nullable=True)  # Wikipedia extract
+    discogs_master_id = Column(String, nullable=True)
