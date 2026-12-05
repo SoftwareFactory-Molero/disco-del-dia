@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Disco del Día",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -36,9 +36,9 @@ app.add_middleware(
 
 app.include_router(auth_router, prefix="/api/auth/spotify", tags=["spotify-auth"])
 app.include_router(spotify_router, prefix="/api", tags=["spotify"])
-app.include_router(calendar_router, prefix="/api/calendar", tags=["calendar"])
+app.include_router(calendar_router, prefix="/api", tags=["calendar"])
 
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "service": "disco-del-dia", "version": "0.2.0"}
+    return {"status": "ok", "service": "disco-del-dia", "version": "0.3.0"}
