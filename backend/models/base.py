@@ -51,3 +51,29 @@ class Disco(Base):
     canciones_json = Column(String, nullable=True)  # JSON array
     contexto_historico = Column(String, nullable=True)  # Wikipedia extract
     discogs_master_id = Column(String, nullable=True)
+
+
+class CalendarWeekly(Base):
+    """Weekly calendar: 7 days, one disc per day."""
+    __tablename__ = "calendario_semanal"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    semana_id = Column(String, nullable=False, index=True)
+    fecha = Column(String, nullable=False, unique=True)  # "YYYY-MM-DD"
+    disco_id = Column(Integer, nullable=True)
+    randomize_count = Column(Integer, default=0)
+    seleccion_manual = Column(Integer, default=0)
+    escuchado = Column(Integer, default=0)
+    top5_json = Column(String, nullable=True)  # JSON array of album IDs
+
+
+class HistorialEscucha(Base):
+    """Listening history."""
+    __tablename__ = "historial_escucha"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    semana_id = Column(String, nullable=True)
+    fecha = Column(String, nullable=True)
+    disco_id = Column(Integer, nullable=True)
+    escuchado = Column(Integer, default=0)
+    terminado_en = Column(DateTime, nullable=True)
