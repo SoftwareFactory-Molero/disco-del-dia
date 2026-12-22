@@ -15,6 +15,7 @@ from api.routes.auth import require_auth, get_current_user
 from services.spotify_client import SpotifyClient, AlbumData
 from services.wikipedia_client import WikipediaClient
 from services.hermes_webhook import build_disc_payload, request_reports
+from api.routes.informes import mark_pending
 
 router = APIRouter(prefix="", tags=["calendar"])
 
@@ -189,9 +190,8 @@ async def generate_week(
             if first_monday < first_day:
                 first_monday += timedelta(weeks=1)
             week_num = round((target_monday - first_monday).days / 7) + 1
-            month_dates = [d for d in week_dates if d.year == year and d.month == month]
-            if not month_dates:
-                raise HTTPException(400, f"La semana del {monday_date} no tiene días en {year}-{month:02d}")
+            # Con monday_date se genera la semana completa, aunque cruce de mes
+            month_dates = week_dates
         else:
             # Modo antiguo: year+month+week_num
             first_day = date(year, month, 1)
@@ -207,6 +207,15 @@ async def generate_week(
             month_dates = [d for d in week_dates if d.year == year and d.month == month]
             if not month_dates:
                 raise HTTPException(400, f"Semana {week_num} fuera de rango para {year}-{month:02d}")
+        # No duplicar: solo se generan los días que aún no tienen disco
+        taken = set((await db.execute(select(CalendarWeekly.fecha).where(
+            CalendarWeekly.user_spotify_id == spotify_id,
+            CalendarWeekly.fecha.in_([d.isoformat() for d in month_dates]),
+        ))).scalars().all())
+        month_dates = [d for d in month_dates if d.isoformat() not in taken]
+        if not month_dates:
+            raise HTTPException(409, "Esa semana ya está generada")
+
         # Paso 1: Obtener artistas del usuario
         stmt = select(Artist).where(Artist.user_spotify_id == spotify_id)
         result = await db.execute(stmt)
@@ -324,7 +333,8 @@ async def generate_week(
                 build_disc_payload(d, artist_names.get(int(d.artista_id), "") if d.artista_id else "", top_names)
                 for d in selected_albums
             ]
-            await request_reports(week_discs, get_iso_week_id(month_dates[0]))
+            if await request_reports(week_discs, get_iso_week_id(month_dates[0])):
+                mark_pending(d.id for d in selected_albums)
 
         return {
             "status": "success",

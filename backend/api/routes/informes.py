@@ -29,6 +29,13 @@ def _check_api_key(request: Request, body: dict) -> None:
         raise HTTPException(401, "Invalid API key")
 
 
+def mark_pending(disc_ids) -> None:
+    """Marca informes ya pedidos (p. ej. al generar una semana) para no pedirlos dos veces."""
+    now = datetime.utcnow()
+    for disc_id in disc_ids:
+        _pending[int(disc_id)] = now
+
+
 async def _upsert(db: AsyncSession, disc_id: int, texto: str) -> None:
     existing = (await db.execute(select(Informe).where(Informe.disco_id == disc_id))).scalar_one_or_none()
     if existing:
@@ -89,10 +96,11 @@ async def get_week_reports(
 @router.get("/{disc_id}")
 async def get_informe(
     disc_id: int,
+    solicitar: bool = True,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_auth),
 ):
-    """Informe del disco. Si aún no existe, lo pide a Hermes (una sola vez) y responde 'pendiente'."""
+    """Informe del disco. Si no existe lo pide a Hermes una vez (con solicitar=false solo consulta)."""
     spotify_id: str = current_user.spotify_id  # type: ignore[attr-defined]
     informe = (await db.execute(select(Informe).where(Informe.disco_id == disc_id))).scalar_one_or_none()
     if informe and informe.texto:  # type: ignore[attr-defined]
@@ -101,6 +109,8 @@ async def get_informe(
     since = _pending.get(disc_id)
     if since and datetime.utcnow() - since < PENDING_TTL:
         return {"disc_id": disc_id, "generado": False, "estado": "pendiente"}
+    if not solicitar:
+        return {"disc_id": disc_id, "generado": False, "estado": "sin_informe"}
 
     ok = await _request_for_disc(disc_id, db, spotify_id)
     if ok:
