@@ -5,7 +5,8 @@ import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete, func
+from sqlalchemy import select, func
+from sqlalchemy.dialects.sqlite import insert
 from database import get_db
 from models.base import UserToken, Artist, Disco
 from services.spotify_client import SpotifyClient
@@ -50,61 +51,31 @@ async def import_artists(current_user: UserToken = Depends(require_auth), db: As
         access_token = current_user.access_token  # type: ignore[assignment]
         logger.info(f"[IMPORT] Access token valid: {bool(access_token)}")
 
-        # Import top 50 artists
-        logger.info("[IMPORT] Fetching top artists...")
         top_artists = await client.get_user_top_artists(limit=50, user_token=access_token)
-        logger.info(f"[IMPORT] Got {len(top_artists)} top artists")
-        
-        imported = 0
-        seen_ids = set()
-        for i, artist in enumerate(top_artists):
-            aid = artist["id"]
-            if aid in seen_ids:
-                continue
-            seen_ids.add(aid)
-            cover = artist.get("images", [{}])[0].get("url", "") if artist.get("images") else ""
-            genres_str = json.dumps(artist.get("genres", []))
-            db.add(Artist(
-                spotify_id=aid,
-                user_spotify_id=current_user.spotify_id,  # type: ignore[attr-defined]
-                nombre=artist["name"],
-                generos=genres_str,
-                cover_url=cover,
-            ))
-            imported += 1
-        
-        # Flush + commit top artists
-        logger.info(f"[IMPORT] Flushing top artists ({imported} new)...")
-        await db.flush()
-        await db.commit()
-        logger.info("[IMPORT] Top artists committed")
-
-        # Import followed artists
-        logger.info("[IMPORT] Fetching followed artists...")
         followed = await client.get_user_followed_artists(limit=1000, user_token=access_token)
-        logger.info(f"[IMPORT] Got {len(followed)} followed artists")
-        
-        for i, artist in enumerate(followed):
-            aid = artist["id"]
-            if aid in seen_ids:
-                continue
-            seen_ids.add(aid)
-            cover = artist.get("images", [{}])[0].get("url", "") if artist.get("images") else ""
-            genres_str = json.dumps(artist.get("genres", []))
-            db.add(Artist(
-                spotify_id=aid,
-                user_spotify_id=current_user.spotify_id,  # type: ignore[attr-defined]
-                nombre=artist["name"],
-                generos=genres_str,
-                cover_url=cover,
-            ))
-            imported += 1
-        
-        # Flush + commit followed artists
-        logger.info(f"[IMPORT] Flushing followed artists ({imported} total)...")
-        await db.flush()
+        logger.info(f"[IMPORT] Got {len(top_artists)} top and {len(followed)} followed artists")
+
+        uid = current_user.spotify_id  # type: ignore[attr-defined]
+        known = set((await db.execute(
+            select(Artist.spotify_id).where(Artist.user_spotify_id == uid)
+        )).scalars().all())
+
+        # Upsert: re-importar actualiza nombre/géneros/foto, nunca duplica
+        unique = {a["id"]: a for a in [*top_artists, *followed]}
+        for aid, artist in unique.items():
+            images = artist.get("images") or []
+            data = {
+                "nombre": artist["name"],
+                "generos": json.dumps(artist.get("genres", [])),
+                "cover_url": images[0].get("url", "") if images else "",
+            }
+            await db.execute(
+                insert(Artist)
+                .values(spotify_id=aid, user_spotify_id=uid, **data)
+                .on_conflict_do_update(index_elements=["user_spotify_id", "spotify_id"], set_=data)
+            )
         await db.commit()
-        logger.info("[IMPORT] All committed")
+        imported = len(set(unique) - known)
 
         count_result = await db.execute(
             select(func.count(Artist.id)).where(Artist.user_spotify_id == current_user.spotify_id)  # type: ignore[attr-defined]

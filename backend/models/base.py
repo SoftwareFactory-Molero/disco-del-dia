@@ -1,6 +1,6 @@
 """Base models."""
 
-from sqlalchemy import Column, Integer, String, DateTime, func
+from sqlalchemy import Column, Integer, String, DateTime, Index, func
 from database import Base
 
 
@@ -29,6 +29,7 @@ class UserToken(Base):
 class Artist(Base):
     """Artist from user's Spotify library."""
     __tablename__ = "artistas"
+    __table_args__ = (Index("uq_artistas_usuario_spotify", "user_spotify_id", "spotify_id", unique=True),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     spotify_id = Column(String, nullable=False)
