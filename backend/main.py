@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from api.routes.auth import router as auth_router
 from api.routes.spotify import router as spotify_router
 from api.routes.calendar import router as calendar_router
+from api.routes.profile import router as profile_router
+from api.routes.informes import router as informes_router
 
 
 @asynccontextmanager
@@ -22,7 +24,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Disco del Día",
-    version="0.3.0",
+    version="0.12.0",
     lifespan=lifespan,
 )
 
@@ -34,9 +36,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(auth_router, prefix="/api/auth/spotify", tags=["spotify-auth"])
+app.include_router(auth_router, prefix="/api/auth", tags=["spotify-auth"])
 app.include_router(spotify_router, prefix="/api", tags=["spotify"])
 app.include_router(calendar_router, prefix="/api", tags=["calendar"])
+app.include_router(profile_router, prefix="/api", tags=["profile"])
+app.include_router(informes_router, prefix="/api", tags=["reports"])
 
 
 @app.get("/health")
