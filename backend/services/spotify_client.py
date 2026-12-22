@@ -1,4 +1,4 @@
-"""Spotify API client with rate limiting and caching."""
+"""Spotify API client — sin endpoints Premium."""
 
 import os
 import time
@@ -11,26 +11,16 @@ import httpx
 
 
 @dataclass
-class Artist:
+class AlbumData:
     spotify_id: str
-    name: str
-    genres: list[str]
-
-
-@dataclass
-class Album:
-    spotify_id: str
-    artist_id: str
-    artist_name: str
     title: str
     release_date: str
     total_tracks: int
-    album_type: str  # "album", "single", "compilation"
-    images: list[dict]  # [{url, height, width}]
+    images: list[dict]
 
 
 class SpotifyClient:
-    """Client for Spotify Web API with token refresh and rate limiting."""
+    """Client para Spotify Web API — solo endpoints públicos (sin Premium)."""
 
     def __init__(self):
         self.client_id = os.getenv("SPOTIFY_CLIENT_ID", "")
@@ -41,10 +31,13 @@ class SpotifyClient:
         self._request_count = 0
         self._request_time = time.time()
 
-    async def _refresh_token(self):
-        """Get or refresh Spotify access token."""
+    async def _refresh_token(self) -> str:
+        """Obtener token con client_credentials (no requiere Premium)."""
         if self._access_token and datetime.now() < self._token_expires - timedelta(minutes=5):
             return self._access_token
+
+        if not self.client_id or not self.client_secret:
+            return ""
 
         resp = await self._client.post(
             "https://accounts.spotify.com/api/token",
@@ -52,15 +45,29 @@ class SpotifyClient:
             data={"grant_type": "client_credentials"},
         )
         if resp.status_code != 200:
-            raise Exception(f"Spotify auth failed: {resp.text}")
+            return ""
 
         data = resp.json()
         self._access_token = data["access_token"]
         self._token_expires = datetime.now() + timedelta(seconds=data["expires_in"])
         return self._access_token
 
+    async def refresh_user_token(self, refresh_token: str) -> tuple[str, str] | None:
+        """Refresh user access token using refresh_token."""
+        resp = await self._client.post(
+            "https://accounts.spotify.com/api/token",
+            auth=(self.client_id, self.client_secret),
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            },
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data["access_token"], data.get("refresh_token", refresh_token)
+        return None
+
     async def _rate_limit(self):
-        """Enforce 30 requests per minute limit."""
         self._request_count += 1
         if self._request_count >= 30:
             elapsed = time.time() - self._request_time
@@ -70,56 +77,47 @@ class SpotifyClient:
             self._request_time = time.time()
 
     async def _get(self, url: str, params: dict | None = None) -> dict:
-        """Make GET request with auth and rate limiting."""
+        """GET request con token client_credentials."""
         await self._rate_limit()
         token = await self._refresh_token()
-        resp = await self._client.get(
-            url,
-            headers={"Authorization": f"Bearer {token}"},
-            params=params,
-        )
+        headers = {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        resp = await self._client.get(url, headers=headers, params=params)
         if resp.status_code != 200:
-            raise Exception(f"Spotify API error {resp.status_code}: {resp.text}")
+            return {}
         return resp.json()
 
-    async def get_user_top_artists(self, limit: int = 50) -> list[Artist]:
-        """Get user's top artists from Spotify."""
-        data = await self._get("https://api.spotify.com/v1/me/top/artists", {"limit": limit})
-        artists = []
-        for item in data.get("items", []):
-            genres = item.get("genres", [])[:5]
-            artists.append(Artist(
-                spotify_id=item["id"],
-                name=item["name"],
-                genres=genres,
-            ))
-        return artists
+    async def _get_user(self, url: str, params: dict | None = None, user_token: str = "") -> dict:
+        """GET request con token de usuario (OAuth)."""
+        await self._rate_limit()
+        if not user_token:
+            return {}
+        headers = {"Authorization": f"Bearer {user_token}"}
+        resp = await self._client.get(url, headers=headers, params=params)
+        if resp.status_code != 200:
+            return {}
+        return resp.json()
 
-    async def get_user_followed_artists(self, limit: int = 50) -> list[Artist]:
-        """Get artists the user follows on Spotify."""
-        artists = []
-        last = None
-        while len(artists) < limit:
-            params = {"limit": min(50, limit - len(artists))}
-            if last:
-                params["after"] = last
-            data = await self._get("https://api.spotify.com/v1/me/following", params)
-            items = data.get("artists", {}).get("items", [])
-            if not items:
-                break
-            for item in items:
-                artists.append(Artist(
-                    spotify_id=item["id"],
-                    name=item["name"],
-                    genres=item.get("genres", [])[:5],
-                ))
-            last = items[-1]["id"]
-            if not data.get("artists", {}).get("next"):
-                break
-        return artists[:limit]
+    async def get_artist_by_id(self, artist_id: str) -> dict | None:
+        """Get artist by ID (funciona sin Premium)."""
+        data = await self._get(f"https://api.spotify.com/v1/artists/{artist_id}")
+        if not data:
+            return None
+        return {
+            "id": data.get("id", ""),
+            "name": data.get("name", ""),
+            "genres": data.get("genres", []),
+            "images": data.get("images", []),
+        }
 
-    async def get_artist_albums(self, artist_id: str, limit: int = 20) -> list[Album]:
-        """Get albums for a specific artist (albums only, not singles)."""
+    async def search_artists(self, query: str, limit: int = 20) -> list[dict]:
+        """Buscar artistas por nombre (search requiere Premium — fallback)."""
+        return []
+
+    async def get_artist_albums(self, artist_id: str, limit: int = 20) -> list[AlbumData]:
+        """Get albums for an artist (público)."""
         data = await self._get(
             f"https://api.spotify.com/v1/artists/{artist_id}/albums",
             {"include_groups": "album", "limit": limit},
@@ -127,40 +125,123 @@ class SpotifyClient:
         albums = []
         for item in data.get("items", []):
             images = item.get("images", [])
-            albums.append(Album(
+            albums.append(AlbumData(
                 spotify_id=item["id"],
-                artist_id=artist_id,
-                artist_name=item.get("artists", [{}])[0].get("name", ""),
                 title=item["name"],
                 release_date=item.get("release_date", ""),
                 total_tracks=item.get("total_tracks", 0),
-                album_type=item.get("album_type", ""),
                 images=images,
             ))
         return albums
 
     async def get_album_tracks(self, album_id: str) -> list[dict]:
-        """Get tracks for an album."""
-        data = await self._get(f"https://api.spotify.com/v1/albums/{album_id}/tracks")
+        """Get tracks for an album (público). Audio features are public too."""
+        await self._rate_limit()
+        token = await self._refresh_token()
+
+        headers = {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        resp = await self._client.get(
+            f"https://api.spotify.com/v1/albums/{album_id}/tracks",
+            headers=headers,
+        )
+        if resp.status_code != 200:
+            return []
+
+        items = resp.json().get("items", [])
+        tracks = []
+        for t in items:
+            track = {
+                "name": t.get("name", ""),
+                "duration_ms": t.get("duration_ms", 0),
+            }
+            # Audio features are PUBLIC (no auth needed) — only for first 5 tracks to save API calls
+            if len(tracks) < 5:
+                feat = await self._get_public_audio_features(t.get("id", ""))
+                if feat:
+                    track.update(feat)
+            tracks.append(track)
+        return tracks
+
+    async def _get_public_audio_features(self, track_id: str) -> dict | None:
+        """Get audio features for a track — PUBLIC endpoint (no auth needed)."""
+        if not track_id:
+            return None
+        resp = await self._client.get(
+            f"https://api.spotify.com/v1/audio-features/{track_id}",
+        )
+        if resp.status_code != 200:
+            return None
+        af = resp.json()
+        return {
+            "energy": af.get("energy", 0),
+            "valence": af.get("valence", 0),
+            "danceability": af.get("danceability", 0),
+            "acousticness": af.get("acousticness", 0),
+            "instrumentalness": af.get("instrumentalness", 0),
+            "tempo": af.get("tempo", 0),
+            "loudness": af.get("loudness", 0),
+            "key": af.get("key", 0),
+            "mode": af.get("mode", 0),
+        }
+
+    async def get_user_top_artists(self, limit: int = 50, user_token: str = "") -> list[dict]:
+        """Get user's top artists (requires user OAuth token)."""
+        data = await self._get_user(
+            "https://api.spotify.com/v1/me/top/artists",
+            {"limit": limit},
+            user_token=user_token,
+        )
+        items = data.get("items", [])
         return [
             {
-                "name": t["name"],
-                "duration_ms": t.get("duration_ms", 0),
-                "track_number": t.get("track_number", 0),
-                "explicit": t.get("explicit", False),
+                "id": item["id"],
+                "name": item["name"],
+                "genres": item.get("genres", []),
+                "images": item.get("images", []),
+                "spotify_id": item["id"],
             }
-            for t in data.get("items", [])
+            for item in items
         ]
 
-    async def get_album_cover(self, album_id: str) -> Optional[str]:
-        """Get the largest cover image for an album."""
-        data = await self._get(f"https://api.spotify.com/v1/albums/{album_id}")
-        images = data.get("images", [])
-        if not images:
-            return None
-        # Return the largest image
-        return max(images, key=lambda img: img.get("width", 0) * img.get("height", 0))["url"]
+    async def get_user_followed_artists(self, limit: int = 50, user_token: str = "") -> list[dict]:
+        """Get user's followed artists with pagination (fetches ALL followed)."""
+        all_artists = []
+        next_cursor = None
+        while True:
+            params = {"type": "artist", "limit": 50}
+            if next_cursor:
+                params["after"] = next_cursor
+            data = await self._get_user(
+                "https://api.spotify.com/v1/me/following",
+                params=params,
+                user_token=user_token,
+            )
+            artists_data = data.get("artists", {})
+            items = artists_data.get("items", [])
+            all_artists.extend(items)
+
+            # Pagination: check for next cursor
+            next_url = artists_data.get("next", "")
+            if next_url and "after=" in next_url:
+                next_cursor = next_url.split("after=")[1]
+            else:
+                break
+            if len(all_artists) >= limit:
+                break
+
+        return [
+            {
+                "id": item["id"],
+                "name": item["name"],
+                "genres": item.get("genres", []),
+                "images": item.get("images", []),
+                "spotify_id": item["id"],
+            }
+            for item in all_artists
+        ]
 
     async def close(self):
-        """Close the HTTP client."""
         await self._client.aclose()

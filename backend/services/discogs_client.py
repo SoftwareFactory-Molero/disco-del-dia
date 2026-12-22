@@ -1,13 +1,14 @@
-"""Discogs API client for album metadata."""
+"""Discogs API client — OAuth 1.0a via requests-oauthlib."""
 
-import os
-import base64
 import asyncio
 import json
+import os
+import time
 from typing import Optional
 from dataclasses import dataclass
 
-import httpx
+import requests
+from requests_oauthlib import OAuth1
 
 
 @dataclass
@@ -17,51 +18,45 @@ class DiscogsRelease:
     year: int
     genres: list[str]
     labels: list[str]
-    tracklist: list[dict]
-    description: str  # from master release
-    cover_url: str
+    description: str
 
 
 class DiscogsClient:
-    """Discogs API client with authentication."""
+    """Discogs API client con OAuth 1.0a (síncrono, envuelto en asyncio)."""
 
     def __init__(self):
         self.consumer_key = os.getenv("DISCOGS_CONSUMER_KEY", "")
         self.consumer_secret = os.getenv("DISCOGS_CONSUMER_SECRET", "")
-        self.token = os.getenv("DISCOGS_TOKEN", "")
-        self.token_secret = os.getenv("DISCOGS_TOKEN_SECRET", "")
         self.base_url = "https://api.discogs.com"
-        self._client = httpx.AsyncClient(timeout=30.0)
+        self.oauth = OAuth1(
+            self.consumer_key,
+            self.consumer_secret,
+        )
+        self.session = requests.Session()
+        self.session.headers.update({"User-Agent": "DiscoDelDia/1.0"})
         self._request_count = 0
-        self._request_time = asyncio.get_event_loop().time() if asyncio.get_event_loop().is_running() else 0
-
-    def _auth_header(self) -> dict:
-        """Generate Discogs auth header."""
-        if self.consumer_key:
-            credentials = f"{self.consumer_key}:{self.consumer_secret}"
-            return {"Authorization": f"Basic {base64.b64encode(credentials.encode()).decode()}"}
-        return {}
+        self._request_time = time.time()
 
     async def _rate_limit(self):
-        """Enforce rate limit: 1 req/second for Discogs."""
         self._request_count += 1
         if self._request_count >= 10:
-            elapsed = asyncio.get_event_loop().time() - self._request_time
+            elapsed = time.time() - self._request_time
             if elapsed < 10:
                 await asyncio.sleep(10 - elapsed)
             self._request_count = 0
-            self._request_time = asyncio.get_event_loop().time()
+            self._request_time = time.time()
+
+    def _sync_get(self, url: str, params: dict | None = None) -> dict:
+        """Synchronous GET with OAuth 1.0a."""
+        resp = self.session.get(url, params=params, auth=self.oauth, timeout=30)
+        if resp.status_code not in (200, 204):
+            raise Exception(f"Discogs API error {resp.status_code}: {resp.text[:300]}")
+        return resp.json()
 
     async def _get(self, url: str, params: dict | None = None) -> dict:
-        """Make GET request."""
+        """Async wrapper for sync GET."""
         await self._rate_limit()
-        headers = {"User-Agent": "DiscoDelDia/1.0"}
-        if self.consumer_key:
-            headers.update(self._auth_header())
-        resp = await self._client.get(url, headers=headers, params=params)
-        if resp.status_code not in (200, 204):
-            raise Exception(f"Discogs API error {resp.status_code}: {resp.text}")
-        return resp.json()
+        return await asyncio.to_thread(self._sync_get, url, params)
 
     async def search_master(self, artist: str, title: str) -> Optional[dict]:
         """Search for a master release."""
@@ -79,30 +74,14 @@ class DiscogsClient:
         if not data:
             return None
 
-        tracklist = []
-        for track in data.get("tracklist", []):
-            tracklist.append({
-                "title": track.get("title", ""),
-                "duration": track.get("duration", ""),
-                "type_": track.get("type_"),
-            })
-
         return DiscogsRelease(
             master_id=str(data.get("id", "")),
             title=data.get("title", ""),
             year=data.get("year", 0),
             genres=data.get("genres", []),
             labels=[l.get("name", "") for l in data.get("labels", [])],
-            tracklist=tracklist,
-            description=data.get("notes", ""),
-            cover_url=data.get("cover_image", ""),
+            description=data.get("description", "") or data.get("notes", ""),
         )
 
-    async def get_release_info(self, release_id: str) -> Optional[dict]:
-        """Get specific release info."""
-        data = await self._get(f"{self.base_url}/releases/{release_id}")
-        return data
-
     async def close(self):
-        """Close HTTP client."""
-        await self._client.aclose()
+        self.session.close()

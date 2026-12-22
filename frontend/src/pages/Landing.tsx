@@ -1,45 +1,26 @@
-import { motion } from 'framer-motion'
+import { useEffect, useState } from 'react'
 
 export default function Landing() {
-  const handleSpotifyLogin = () => {
-    window.location.href = `/api/auth/spotify/login`
-  }
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const code = params.get('oauth_error')
+    if (code) {
+      setError([code, params.get('oauth_desc')].filter(Boolean).join(': '))
+      window.history.replaceState({}, '', '/')
+    }
+  }, [])
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#121212] px-4">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="text-center max-w-md"
-      >
-        <div className="text-6xl mb-6">🎵</div>
-        <h1 className="text-4xl font-bold mb-2 text-white">
-          Disco del Día
-        </h1>
-        <p className="text-lg text-[#B3B3B3] mb-8">
-          Descubre un disco nuevo cada día
-          <br />
-          de tu lista de Spotify.
-        </p>
-
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleSpotifyLogin}
-          className="bg-[#1DB954] hover:bg-[#1ed760] text-white font-bold py-4 px-8 rounded-full text-lg transition-colors shadow-lg shadow-green-900/30"
-        >
-          🎧 Conectar con Spotify
-        </motion.button>
-
-        <p className="mt-6 text-sm text-[#B3B3B3]">
-          Importará tus artistas favoritos y te recomendará un disco cada día
-        </p>
-      </motion.div>
-
-      <div className="absolute bottom-6 text-xs text-[#B3B3B3]">
-        v0.1.0 · Made with ❤️
-      </div>
+    <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center bg-gradient-to-b from-[#1a3d29] to-spotify-dark">
+      <div className="w-20 h-20 rounded-full bg-spotify-green text-black text-4xl flex items-center justify-center mb-8">♪</div>
+      <h1 className="text-4xl md:text-6xl font-black tracking-tight">Disco del Día</h1>
+      <p className="text-spotify-text mt-4 mb-10 max-w-sm">Un disco cada día, elegido entre tus artistas de Spotify, con todo lo que conviene saber antes de darle al play.</p>
+      {error && (
+        <p role="alert" className="mb-6 max-w-sm rounded-lg bg-red-900/50 p-4 text-sm break-words">No se pudo conectar con Spotify ({error})</p>
+      )}
+      <a href="/api/auth/login" className="btn-primary !px-8 !py-4">Conectar con Spotify</a>
     </div>
   )
 }
