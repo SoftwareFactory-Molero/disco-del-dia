@@ -102,6 +102,8 @@ async def get_informe(
 ):
     """Informe del disco. Si no existe lo pide a Hermes una vez (con solicitar=false solo consulta)."""
     spotify_id: str = current_user.spotify_id  # type: ignore[attr-defined]
+    if not (await db.execute(select(Disco.id).where(Disco.id == disc_id, Disco.user_spotify_id == spotify_id))).first():
+        raise HTTPException(404, "Disc not found")
     informe = (await db.execute(select(Informe).where(Informe.disco_id == disc_id))).scalar_one_or_none()
     if informe and informe.texto:  # type: ignore[attr-defined]
         return {"disc_id": disc_id, "texto": informe.texto, "generado": True, "estado": "listo"}

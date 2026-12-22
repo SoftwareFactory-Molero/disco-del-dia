@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from database import get_db
-from models.base import UserToken, Artist, CalendarWeekly, HistorialEscucha
+from models.base import UserToken, Artist, CalendarWeekly
 from api.routes.auth import get_current_user
 
 router = APIRouter(tags=["profile"])
@@ -35,9 +35,9 @@ async def get_profile(
     calendar_count = result.scalar() or 0
 
     result = await db.execute(
-        select(func.count(HistorialEscucha.id)).where(
-            HistorialEscucha.user_spotify_id == spotify_id,
-            HistorialEscucha.escuchado == 1
+        select(func.count(CalendarWeekly.id)).where(
+            CalendarWeekly.user_spotify_id == spotify_id,
+            CalendarWeekly.escuchado == 1
         )
     )
     listened_count = result.scalar() or 0

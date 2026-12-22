@@ -16,6 +16,8 @@ from api.routes.informes import router as informes_router
 async def lifespan(app: FastAPI):
     from database import engine
     from models.base import Base
+    from migrations import migrate
+    await migrate(engine)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield

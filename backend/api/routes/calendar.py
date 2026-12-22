@@ -248,7 +248,7 @@ async def generate_week(
         # Paso 3: Crear objetos Disco en DB
         new_discoes = []
         for album_data, artist in all_albums_raw:
-            stmt = select(Disco).where(Disco.spotify_album_id == album_data.spotify_id)
+            stmt = select(Disco).where(Disco.spotify_album_id == album_data.spotify_id, Disco.user_spotify_id == spotify_id)
             existing = (await db.execute(stmt)).scalar_one_or_none()
             if not existing:
                 disco = Disco(
@@ -534,11 +534,11 @@ async def get_top5(disc_id: int, db: AsyncSession = Depends(get_db), current_use
         return []
 
     # Obtener el disco seleccionado
-    stmt = select(Disco).where(Disco.id == disc_id)
+    stmt = select(Disco).where(Disco.id == disc_id, Disco.user_spotify_id == current_user.spotify_id)  # type: ignore[attr-defined]
     selected_disc = (await db.execute(stmt)).scalar_one_or_none()
 
     # Obtener todos los discos del top5
-    result = await db.execute(select(Disco).where(Disco.spotify_album_id.in_(top5_spotify_ids)))
+    result = await db.execute(select(Disco).where(Disco.spotify_album_id.in_(top5_spotify_ids), Disco.user_spotify_id == current_user.spotify_id))  # type: ignore[attr-defined]
     top5 = [row[0] for row in result.all()]
 
     # Excluir el disco seleccionado del top5
@@ -597,7 +597,7 @@ async def randomize_disc(fecha: str, db: AsyncSession = Depends(get_db), current
 
     new_id = random.choice(candidates)
 
-    result = await db.execute(select(Disco).where(Disco.spotify_album_id == new_id))
+    result = await db.execute(select(Disco).where(Disco.spotify_album_id == new_id, Disco.user_spotify_id == current_user.spotify_id))  # type: ignore[attr-defined]
     new_disc = result.scalar_one_or_none()
     if not new_disc:
         raise HTTPException(404, "Alternative disc not found")

@@ -23,6 +23,11 @@ export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Ju
 
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init)
+  if (res.status === 401) {
+    // Sesión caducada o cerrada en otra pestaña: de vuelta al login
+    window.location.replace('/')
+    throw new Error('Sesión caducada')
+  }
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(data?.detail || `Error ${res.status}`)
   return data as T

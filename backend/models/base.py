@@ -43,11 +43,12 @@ class Artist(Base):
 class Disco(Base):
     """Album/disc."""
     __tablename__ = "discos"
+    __table_args__ = (Index("uq_discos_usuario_album", "user_spotify_id", "spotify_album_id", unique=True),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_spotify_id = Column(String, nullable=True, index=True)  # User who owns this disc
     artista_id = Column(Integer, nullable=True)
-    spotify_album_id = Column(String, unique=True, nullable=True)
+    spotify_album_id = Column(String, nullable=True)
     titulo = Column(String, nullable=False)
     anio = Column(Integer, nullable=True)
     total_tracks = Column(Integer, nullable=True)
@@ -63,11 +64,12 @@ class Disco(Base):
 class CalendarWeekly(Base):
     """Weekly calendar: 7 days, one disc per day."""
     __tablename__ = "calendario_semanal"
+    __table_args__ = (Index("uq_calendario_usuario_fecha", "user_spotify_id", "fecha", unique=True),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_spotify_id = Column(String, nullable=True, index=True)  # User who owns this calendar
     semana_id = Column(String, nullable=False, index=True)
-    fecha = Column(String, nullable=False, unique=True)  # "YYYY-MM-DD"
+    fecha = Column(String, nullable=False)  # "YYYY-MM-DD"
     disco_id = Column(Integer, nullable=True)
     randomize_count = Column(Integer, default=0)
     seleccion_manual = Column(Integer, default=0)
