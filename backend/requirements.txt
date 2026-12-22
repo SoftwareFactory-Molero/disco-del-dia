@@ -8,5 +8,6 @@ pydantic==2.10.4
 aiofiles==24.1.0
 httpx==0.28.1
 PyJWT==2.15.1
-requests-oauthlib
-requests
+requests-oauthlib==2.0.0
+oauthlib==4.0.1
+requests==2.34.2

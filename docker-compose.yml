@@ -1,44 +1,48 @@
+# Un único compose para TODOS los entornos. Lo ejecutan deploy/test.sh y deploy/release.sh,
+# que definen ENV_NAME, APP_VERSION, ENV_FILE y los puertos. No se monta código: solo imágenes.
+name: disco-${ENV_NAME:?usa deploy/test.sh o deploy/release.sh}
+
 services:
   backend:
-    image: disco-del-dia-backend:latest
-    network_mode: host
-    volumes:
-      - sqlite-data:/app/data
-      - /Users/rubenmolero/Code/disco-del-dia/backend:/app
+    image: disco-${ENV_NAME}-backend:${APP_VERSION:?}
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+      args:
+        APP_VERSION: ${APP_VERSION}
+    env_file: ${ENV_FILE:?}
     environment:
-      - DATABASE_URL=sqlite+aiosqlite:////app/data/data.db
-      - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
-      - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
-      - OAUTH_STATE_SECRET=${OAUTH_STATE_SECRET}
-      - JWT_SECRET=${JWT_SECRET}
-      - DISCOGS_CONSUMER_KEY=${DISCOGS_CONSUMER_KEY}
-      - DISCOGS_CONSUMER_SECRET=${DISCOGS_CONSUMER_SECRET}
-      - HERMES_WEBHOOK_URL=http://127.0.0.1:8644/webhooks/disco-batch-reports
-      - HERMES_WEBHOOK_SECRET=${HERMES_WEBHOOK_SECRET}
-      - HERMES_WEBHOOK_ENABLED=true
-      - REPORTS_API_KEY=${REPORTS_API_KEY}
+      APP_ENV: ${ENV_NAME}
+      APP_VERSION: ${APP_VERSION}
+      DATABASE_URL: sqlite+aiosqlite:////app/data/data.db
+      HERMES_WEBHOOK_ENABLED: "true"
+      HERMES_WEBHOOK_URL: http://host.docker.internal:8644/webhooks/disco-reports-${ENV_NAME}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - data:/app/data
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:?}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     restart: unless-stopped
-    command: uvicorn main:app --host 0.0.0.0 --port 8001
 
   frontend:
-    image: disco-del-dia-frontend:latest
+    image: disco-${ENV_NAME}-frontend:${APP_VERSION}
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    depends_on:
+      backend:
+        condition: service_healthy
     ports:
-      - "8080:443"
-    volumes:
-      - /Users/rubenmolero/Code/disco-del-dia/frontend/dist:/usr/share/nginx/html:ro
-    depends_on:
-      - backend
-    restart: unless-stopped
-
-  telegram-bot:
-    image: disco-del-dia-telegram-bot:latest
-    depends_on:
-      - backend
-    environment:
-      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
-      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
-      - BACKEND_URL=http://backend:8000
+      - "127.0.0.1:${FRONTEND_PORT:?}:80"
     restart: unless-stopped
 
 volumes:
-  sqlite-data:
+  data:
+    name: disco-${ENV_NAME}_data
