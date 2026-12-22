@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copia de seguridad de la base de datos de un entorno. Uso: deploy/backup.sh [prod|test]
 source "$(dirname "$0")/lib.sh"
+clean_env "$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" "$@"
 env=${1:-prod}
 case $env in
   prod) dest=$HOME/Code/prod/disco-del-dia/backups ;;

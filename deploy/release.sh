@@ -2,10 +2,11 @@
 # Publica una versión ETIQUETADA en PRODUCCIÓN (aod.molero.org). Nada llega a prod si no pasó antes por test.
 # Uso: deploy/release.sh vX.Y.Z
 source "$(dirname "$0")/lib.sh"
+clean_env "$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" "$@"
 TAG=${1:-}; [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "uso: deploy/release.sh vX.Y.Z"
 SRC=$(cd "$(dirname "$0")/.." && pwd)                       # clon donde se desarrolla (test/disco-del-dia)
 PROD=${PROD_DIR:-$HOME/Code/prod/disco-del-dia}
-export ENV_NAME=prod BACKEND_PORT=${BACKEND_PORT:-8101} FRONTEND_PORT=${FRONTEND_PORT:-8090} APP_VERSION=$TAG
+export ENV_NAME=prod BACKEND_PORT=$PROD_BACKEND_PORT FRONTEND_PORT=$PROD_FRONTEND_PORT APP_VERSION=$TAG
 export ENV_FILE=$PROD/.env
 C="disco-prod-backend-1"
 LOG=$PROD/releases.log
@@ -43,9 +44,15 @@ rollback() {
       docker run --rm -v disco-prod_data:/d -v "$bk:/b.gz:ro" alpine sh -c 'gunzip -c /b.gz > /d/data.db && rm -f /d/data.db-wal /d/data.db-shm && chown 10001:10001 /d/data.db' >/dev/null 2>&1 \
         && echo "  base de datos restaurada desde la copia previa" >&2; }
     APP_VERSION=$prev dc "$PROD/releases/$prev" up -d --remove-orphans >/dev/null 2>&1 || true
-    wait_healthy "$C" 60 && echo "  producción restaurada en $prev" >&2 || echo "  ⚠ la restauración tampoco arrancó: revisar a mano" >&2
+    if wait_healthy "$C" 60 && smoke "$PROD_FRONTEND_PORT" prod "$prev" "$ENV_FILE" >/dev/null 2>&1; then
+      echo "  ✓ producción restaurada y verificada en $prev" >&2
+    else
+      echo "  ⚠⚠ LA RESTAURACIÓN NO QUEDÓ SANA. Producción puede estar caída. Ejecuta: deploy/rollback.sh $prev  (o deploy/restore.sh)" >&2
+      echo "$(date -Iseconds) CRITICO restauración de $prev fallida" >> "$LOG"
+    fi
   fi
   echo "$(date -Iseconds) FALLO $TAG ($1) -> $prev" >> "$LOG"
+  rm -rf "$REL"; docker rmi "disco-prod-backend:$TAG" "disco-prod-frontend:$TAG" >/dev/null 2>&1 || true   # sin restos de la versión rota
   exit 1
 }
 

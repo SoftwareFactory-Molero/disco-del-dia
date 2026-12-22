@@ -3,11 +3,11 @@
 # Si el árbol está limpio y todo pasa, marca el contenido como "verificado en test": es el requisito para ir a prod.
 # Uso: deploy/test.sh
 source "$(dirname "$0")/lib.sh"
+clean_env "$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" "$@"
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 
-export ENV_NAME=test BACKEND_PORT=${BACKEND_PORT:-8001} FRONTEND_PORT=${FRONTEND_PORT:-8080}
-export ENV_FILE=${ENV_FILE:-$ROOT/.env}
+export ENV_NAME=test BACKEND_PORT=$TEST_BACKEND_PORT FRONTEND_PORT=$TEST_FRONTEND_PORT ENV_FILE=$ROOT/.env
 [[ -f $ENV_FILE ]] || die "falta $ENV_FILE (copia .env.example y rellénalo)"
 sha=$(git rev-parse --short HEAD); dirty=""; [[ -n $(git status --porcelain --untracked-files=no) ]] && dirty="-dirty"
 export APP_VERSION="test-$sha$dirty"

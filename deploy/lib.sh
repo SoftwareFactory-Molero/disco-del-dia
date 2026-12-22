@@ -2,6 +2,16 @@
 # Funciones comunes del pipeline de despliegue de Disco del Día.
 set -euo pipefail
 
+# Los scripts de prod no deben heredar NADA del entorno del usuario (variables de otra sesión, p. ej. las de test):
+# se reejecutan solos con un entorno mínimo y los parámetros fijos del entorno de destino.
+clean_env() {  # clean_env <script> <args…>
+  if [[ -z ${DISCO_CLEAN_ENV:-} ]]; then
+    exec env -i HOME="$HOME" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" DISCO_CLEAN_ENV=1 "$1" "${@:2}"
+  fi
+}
+PROD_BACKEND_PORT=8101; PROD_FRONTEND_PORT=8090
+TEST_BACKEND_PORT=8001; TEST_FRONTEND_PORT=8080
+
 step() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }

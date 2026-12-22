@@ -2,8 +2,9 @@
 # Vuelve a una versión anterior de PRODUCCIÓN (por defecto, la inmediatamente anterior).
 # Uso: deploy/rollback.sh [vX.Y.Z]    Los datos NO se tocan (para restaurar una copia: deploy/restore.sh).
 source "$(dirname "$0")/lib.sh"
+clean_env "$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" "$@"
 PROD=${PROD_DIR:-$HOME/Code/prod/disco-del-dia}
-export ENV_NAME=prod BACKEND_PORT=${BACKEND_PORT:-8101} FRONTEND_PORT=${FRONTEND_PORT:-8090} ENV_FILE=$PROD/.env
+export ENV_NAME=prod BACKEND_PORT=$PROD_BACKEND_PORT FRONTEND_PORT=$PROD_FRONTEND_PORT ENV_FILE=$PROD/.env
 cur=$(basename "$(readlink "$PROD/current")")
 target=${1:-$(grep ' OK ' "$PROD/releases.log" | awk '{print $3}' | grep -vx "$cur" | tail -1)}
 [[ -n $target && -d $PROD/releases/$target ]] || die "no hay versión a la que volver (disponibles: $(ls "$PROD/releases" | tr '\n' ' '))"
